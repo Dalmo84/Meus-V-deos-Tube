@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Player de Clipes</title>
+<style>
+:root{--bg:#0f0f12;--fg:#f2f2f2;--mut:#9a9aa5;--card:#1b1b22;--acc:#ff4d6d}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:1100px;margin:auto;padding:12px}
+video{width:100%;max-height:65vh;background:#000;border-radius:10px;display:block}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+button{background:var(--card);color:var(--fg);border:2px solid transparent;border-radius:10px;padding:12px 16px;font-size:1rem;cursor:pointer}
+button:focus-visible,li:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.on{background:var(--acc)}
+#tabs button{border-radius:999px;padding:10px 14px}
+#tabs small{opacity:.7;margin-left:4px}
+#now{font-weight:600;margin:8px 0;min-height:1.4em}
+textarea{width:100%;height:100px;background:var(--card);color:var(--fg);border:1px solid #333;border-radius:10px;padding:10px;font-size:.95rem}
+ul{list-style:none;padding:0;margin:10px 0}
+li{padding:12px;background:var(--card);border-radius:8px;margin-bottom:6px;cursor:pointer;display:flex;gap:10px}
+li.cur{border-left:4px solid var(--acc)}
+li span:first-child{color:var(--mut);min-width:2em}
+#msg{color:var(--mut);font-size:.9rem}
+h2{font-size:1.1rem;margin:14px 0 6px}
+</style>
+</head>
+<body>
+<main>
+  <video id="v" controls playsinline preload="auto"></video>
+  <div id="now">Escolha uma pasta e cole os links</div>
+  <div class="bar">
+    <button id="prev">⏮ Anterior</button>
+    <button id="next">⏭ Próximo</button>
+    <button id="shuf">🔀 Aleatório</button>
+    <button id="rep">🔁 Repetir lista</button>
+    <button id="fs">⛶ Tela cheia</button>
+  </div>
+
+  <div id="tabs" class="bar" role="tablist"></div>
+  <h2 id="ctitle"></h2>
+  <textarea id="links" placeholder="Um link por linha:
+https://archive.org/details/NOME-DO-ITEM  (carrega todos os vídeos do item)
+https://archive.org/download/NOME-DO-ITEM/video.mp4  (link direto)"></textarea>
+  <div class="bar">
+    <button id="go">▶ Reproduzir pasta</button>
+    <button id="clr">🗑 Limpar pasta</button>
+  </div>
+  <div id="msg"></div>
+  <ul id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const v=$('v'),list=$('list'),msg=$('msg'),ta=$('links');
+const CATS=['MPB','Rock Nacional','Rock Internacional','Atualizando','Carnaval'];
+const EXT=/\.(mp4|m4v|webm|ogv|mkv|mov|mp3|m4a|ogg)$/i;
+let store={},cache={},view=CATS[0];
+let P={cat:null,items:[],idx:-1},shuffle=false,repeat=true,confirmClr=false;
+
+try{store=JSON.parse(localStorage.getItem('links2')||'{}')}catch(e){store={}}
+const save=()=>{try{localStorage.setItem('links2',JSON.stringify(store))}catch(e){}};
+const enc=p=>p.split('/').map(encodeURIComponent).join('/');
+const urlsOf=c=>(store[c]||'').split(/\s+/).filter(u=>/^https?:\/\//i.test(u));
+
+async function expand(url){
+  const m=url.match(/archive\.org\/(?:details|download)\/([^\/?#]+)\/?([^?#]*)$/i);
+  if(m&&!m[2]){
+    const id=decodeURIComponent(m[1]);
+    const j=await (await fetch('https://archive.org/metadata/'+encodeURIComponent(id))).json();
+    const files=(j.files||[]).filter(f=>EXT.test(f.name)&&!/thumb|sample/i.test(f.name));
+    const pick={};
+    files.forEach(f=>{const b=f.name.replace(/\.[^.]+$/,'');if(!pick[b]||/\.mp4$/i.test(f.name))pick[b]=f});
+    return Object.values(pick).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+      .map(f=>({title:f.title||f.name.replace(/\.[^.]+$/,''),url:`https://archive.org/download/${encodeURIComponent(id)}/${enc(f.name)}`}));
+  }
+  let t=url.split('/').pop().split('?')[0];
+  try{t=decodeURIComponent(t)}catch(e){}
+  return [{title:t.replace(/\.[^.]+$/,''),url}];
+}
+
+async function loadCat(c){
+  const urls=urlsOf(c),out=[];
+  for(const u of urls){try{out.push(...await expand(u))}catch(e){if(c===view)msg.textContent='Falha ao ler: '+u}}
+  cache[c]=out;renderTabs();if(c===view)renderList();
+  return out;
+}
+
+function renderTabs(){
+  const t=$('tabs');t.innerHTML='';
+  CATS.forEach(c=>{
+    const b=document.createElement('button');
+    b.setAttribute('role','tab');b.className=c===view?'on':'';
+    b.textContent='📁 '+c;
+    const n=(cache[c]||[]).length;
+    if(n){const s=document.createElement('small');s.textContent=n;b.appendChild(s)}
+    b.onclick=()=>selectCat(c);
+    t.appendChild(b);
+  });
+}
+
+async function selectCat(c){
+  view=c;confirmClr=false;$('clr').textContent='🗑 Limpar pasta';
+  ta.value=store[c]||'';$('ctitle').textContent='📁 '+c;msg.textContent='';
+  renderTabs();renderList();
+  if(!cache[c]&&urlsOf(c).length){msg.textContent='Carregando…';await loadCat(c);msg.textContent=''}
+}
+
+function renderList(){
+  list.innerHTML='';
+  (cache[view]||[]).forEach((it,i)=>{
+    const li=document.createElement('li');
+    li.tabIndex=0;li.className=(P.cat===view&&i===P.idx)?'cur':'';
+    li.innerHTML='<span>'+(i+1)+'</span><span></span>';
+    li.lastChild.textContent=it.title;
+    li.onclick=()=>playItem(view,i);
+    li.onkeydown=e=>{if(e.key==='Enter')playItem(view,i)};
+    list.appendChild(li);
+  });
+}
+
+async function playCat(){
+  store[view]=ta.value;save();delete cache[view];
+  if(!urlsOf(view).length){msg.textContent='Cole ao menos um link http(s) nesta pasta.';cache[view]=[];renderTabs();renderList();return}
+  msg.textContent='Carregando…';
+  const items=await loadCat(view);
+  msg.textContent=items.length?items.length+' faixa(s)':'Nenhum vídeo encontrado.';
+  if(items.length)playItem(view,0);
+}
+
+function playItem(cat,i){
+  const items=cache[cat]||[];
+  if(!items.length)return;
+  P={cat,items,idx:(i+items.length)%items.length};
+  const it=items[P.idx];
+  v.src=it.url;v.play().catch(()=>{});
+  $('now').textContent=cat+' · '+it.title;
+  renderList();
+  if(P.cat===view)list.children[P.idx]?.scrollIntoView({block:'nearest'});
+  if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:it.title,artist:cat});
+}
+
+function next(){
+  const n=P.items.length;if(!n)return;
+  if(shuffle&&n>1){let r;do{r=Math.floor(Math.random()*n)}while(r===P.idx);return playItem(P.cat,r)}
+  if(P.idx+1>=n&&!repeat)return;
+  playItem(P.cat,P.idx+1);
+}
+const prev=()=>P.items.length&&playItem(P.cat,P.idx-1);
+
+v.addEventListener('ended',next);
+v.addEventListener('error',()=>{if(!P.items.length)return;msg.textContent='Erro ao abrir esta faixa, pulando…';setTimeout(next,1500)});
+ta.addEventListener('input',()=>{store[view]=ta.value;save()});
+$('go').onclick=playCat;
+$('clr').onclick=()=>{
+  if(!confirmClr){confirmClr=true;$('clr').textContent='⚠ Toque de novo para confirmar';return}
+  store[view]='';delete cache[view];save();ta.value='';confirmClr=false;
+  $('clr').textContent='🗑 Limpar pasta';renderTabs();renderList();
+};
+$('next').onclick=next;$('prev').onclick=prev;
+$('shuf').onclick=e=>{shuffle=!shuffle;e.currentTarget.classList.toggle('on',shuffle)};
+$('rep').onclick=e=>{repeat=!repeat;e.currentTarget.classList.toggle('on',repeat)};
+$('rep').classList.add('on');
+$('fs').onclick=()=>document.fullscreenElement?document.exitFullscreen():v.requestFullscreen?.();
+if('mediaSession' in navigator){
+  navigator.mediaSession.setActionHandler('nexttrack',next);
+  navigator.mediaSession.setActionHandler('previoustrack',prev);
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='TEXTAREA')return;
+  if(e.key==='MediaTrackNext'||e.key==='n')next();
+  if(e.key==='MediaTrackPrevious'||e.key==='p')prev();
+  if(e.key==='f')$('fs').click();
+});
+selectCat(CATS[0]);
+CATS.slice(1).forEach(c=>{if(urlsOf(c).length)loadCat(c)});
+</script>
+</body>
+</html>
