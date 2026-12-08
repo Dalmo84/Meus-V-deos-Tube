@@ -10,7 +10,17 @@
 html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
 body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 main{max-width:1100px;margin:auto;padding:12px}
-video{width:100%;max-height:65vh;background:#000;border-radius:10px;display:block}
+#stage{position:relative;background:#000;border-radius:10px;overflow:hidden}
+video{width:100%;max-height:65vh;background:#000;display:block}
+#stage:fullscreen{border-radius:0;width:100%;height:100%}
+#stage:-webkit-full-screen{border-radius:0;width:100%;height:100%}
+#stage:fullscreen video{height:100%;max-height:none;object-fit:contain}
+#stage:-webkit-full-screen video{height:100%;max-height:none;object-fit:contain}
+#ov{display:none;position:absolute;top:0;left:0;right:0;padding:12px;gap:10px;align-items:center;background:linear-gradient(#000c,#0000);z-index:5;transition:opacity .3s}
+#stage:fullscreen #ov{display:flex}
+#stage:-webkit-full-screen #ov{display:flex}
+#ov.hide{opacity:0;pointer-events:none}
+#otitle{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 button{background:var(--card);color:var(--fg);border:2px solid transparent;border-radius:10px;padding:12px 16px;font-size:1rem;cursor:pointer}
 button:focus-visible,li:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
@@ -29,7 +39,15 @@ h2{font-size:1.1rem;margin:14px 0 6px}
 </head>
 <body>
 <main>
-  <video id="v" controls playsinline preload="auto"></video>
+  <div id="stage">
+    <video id="v" controls controlslist="nofullscreen" playsinline preload="auto"></video>
+    <div id="ov" class="hide">
+      <button id="oprev" aria-label="Anterior">⏮</button>
+      <span id="otitle"></span>
+      <button id="onext" aria-label="Próximo">⏭</button>
+      <button id="oexit" aria-label="Sair da tela cheia">✕</button>
+    </div>
+  </div>
   <div id="now">Escolha uma pasta e cole os links</div>
   <div class="bar">
     <button id="prev">⏮ Anterior</button>
@@ -135,7 +153,7 @@ function playItem(cat,i){
   P={cat,items,idx:(i+items.length)%items.length};
   const it=items[P.idx];
   v.src=it.url;v.play().catch(()=>{});
-  $('now').textContent=cat+' · '+it.title;
+  $('now').textContent=cat+' · '+it.title;$('otitle').textContent=it.title;showOv();
   renderList();
   if(P.cat===view)list.children[P.idx]?.scrollIntoView({block:'nearest'});
   if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:it.title,artist:cat});
@@ -162,15 +180,26 @@ $('next').onclick=next;$('prev').onclick=prev;
 $('shuf').onclick=e=>{shuffle=!shuffle;e.currentTarget.classList.toggle('on',shuffle)};
 $('rep').onclick=e=>{repeat=!repeat;e.currentTarget.classList.toggle('on',repeat)};
 $('rep').classList.add('on');
-$('fs').onclick=()=>document.fullscreenElement?document.exitFullscreen():v.requestFullscreen?.();
+const stage=$('stage'),ov=$('ov');
+let ovT;
+function showOv(){ov.classList.remove('hide');clearTimeout(ovT);ovT=setTimeout(()=>ov.classList.add('hide'),3500)}
+const isFs=()=>document.fullscreenElement||document.webkitFullscreenElement;
+function toggleFs(){
+  if(isFs()){(document.exitFullscreen||document.webkitExitFullscreen).call(document);return}
+  const f=stage.requestFullscreen||stage.webkitRequestFullscreen;
+  if(f)f.call(stage);else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();
+}
+$('fs').onclick=toggleFs;$('oexit').onclick=toggleFs;
+$('onext').onclick=()=>{next();showOv()};$('oprev').onclick=()=>{prev();showOv()};
+['mousemove','touchstart','click','keydown'].forEach(ev=>stage.addEventListener(ev,()=>{if(isFs())showOv()},{passive:true}));
 if('mediaSession' in navigator){
   navigator.mediaSession.setActionHandler('nexttrack',next);
   navigator.mediaSession.setActionHandler('previoustrack',prev);
 }
 document.addEventListener('keydown',e=>{
   if(e.target.tagName==='TEXTAREA')return;
-  if(e.key==='MediaTrackNext'||e.key==='n')next();
-  if(e.key==='MediaTrackPrevious'||e.key==='p')prev();
+  if(e.key==='MediaTrackNext'||e.key==='n'||e.key==='PageDown')next();
+  if(e.key==='MediaTrackPrevious'||e.key==='p'||e.key==='PageUp')prev();
   if(e.key==='f')$('fs').click();
 });
 selectCat(CATS[0]);
