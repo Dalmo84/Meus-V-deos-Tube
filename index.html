@@ -11,7 +11,7 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sa
 body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 main{max-width:1100px;margin:auto;padding:12px}
 #stage{position:relative;background:#000;border-radius:10px;overflow:hidden}
-video{width:100%;max-height:65vh;background:#000;display:block}
+video{width:100%;max-height:60vh;background:#000;display:block}
 #stage:fullscreen{border-radius:0;width:100%;height:100%}
 #stage:-webkit-full-screen{border-radius:0;width:100%;height:100%}
 #stage:fullscreen video{height:100%;max-height:none;object-fit:contain}
@@ -23,18 +23,24 @@ video{width:100%;max-height:65vh;background:#000;display:block}
 #otitle{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 button{background:var(--card);color:var(--fg);border:2px solid transparent;border-radius:10px;padding:12px 16px;font-size:1rem;cursor:pointer}
-button:focus-visible,li:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:focus-visible,li:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button.on{background:var(--acc)}
-#tabs button{border-radius:999px;padding:10px 14px}
-#tabs small{opacity:.7;margin-left:4px}
 #now{font-weight:600;margin:8px 0;min-height:1.4em}
-textarea{width:100%;height:100px;background:var(--card);color:var(--fg);border:1px solid #333;border-radius:10px;padding:10px;font-size:.95rem}
+h2{font-size:1.1rem;margin:16px 0 8px}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.card{position:relative;padding:0;overflow:hidden;aspect-ratio:4/3;border-radius:12px;background:var(--card);text-align:left}
+.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .t{position:absolute;left:0;right:0;bottom:0;padding:22px 10px 10px;font-weight:700;background:linear-gradient(#0000,#000d)}
+.card.cur{border-color:var(--acc)}
+.card:focus-visible{transform:scale(1.04)}
+details{margin-top:14px}
+summary{cursor:pointer;color:var(--mut);padding:8px 0}
+textarea{width:100%;height:90px;background:var(--card);color:var(--fg);border:1px solid #333;border-radius:10px;padding:10px;font-size:.95rem}
 ul{list-style:none;padding:0;margin:10px 0}
 li{padding:12px;background:var(--card);border-radius:8px;margin-bottom:6px;cursor:pointer;display:flex;gap:10px}
 li.cur{border-left:4px solid var(--acc)}
 li span:first-child{color:var(--mut);min-width:2em}
 #msg{color:var(--mut);font-size:.9rem}
-h2{font-size:1.1rem;margin:14px 0 6px}
 </style>
 </head>
 <body>
@@ -48,7 +54,7 @@ h2{font-size:1.1rem;margin:14px 0 6px}
       <button id="oexit" aria-label="Sair da tela cheia">✕</button>
     </div>
   </div>
-  <div id="now">Escolha uma pasta e cole os links</div>
+  <div id="now">Escolha uma pasta abaixo</div>
   <div class="bar">
     <button id="prev">⏮ Anterior</button>
     <button id="next">⏭ Próximo</button>
@@ -57,30 +63,38 @@ h2{font-size:1.1rem;margin:14px 0 6px}
     <button id="fs">⛶ Tela cheia</button>
   </div>
 
-  <div id="tabs" class="bar" role="tablist"></div>
-  <h2 id="ctitle"></h2>
-  <textarea id="links" placeholder="Um link por linha:
-https://archive.org/details/NOME-DO-ITEM  (carrega todos os vídeos do item)
-https://archive.org/download/NOME-DO-ITEM/video.mp4  (link direto)"></textarea>
-  <div class="bar">
-    <button id="go">▶ Reproduzir pasta</button>
-    <button id="clr">🗑 Limpar pasta</button>
-  </div>
+  <h2>Pastas</h2>
+  <div id="cards"></div>
   <div id="msg"></div>
+
+  <h2 id="ltitle"></h2>
   <ul id="list"></ul>
+
+  <details>
+    <summary>Colar links avulsos</summary>
+    <textarea id="links" placeholder="Um link por linha (archive.org/details/..., arquivo .mp4 direto ou lista .m3u)"></textarea>
+    <div class="bar"><button id="go">▶ Reproduzir links</button></div>
+  </details>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const v=$('v'),list=$('list'),msg=$('msg'),ta=$('links');
-const CATS=['MPB','Rock Nacional','Rock Internacional','Atualizando','Carnaval'];
-const EXT=/\.(mp4|m4v|webm|ogv|mkv|mov|mp3|m4a|ogg)$/i;
-let store={},cache={},view=CATS[0];
-let P={cat:null,items:[],idx:-1},shuffle=false,repeat=true,confirmClr=false;
 
-try{store=JSON.parse(localStorage.getItem('links2')||'{}')}catch(e){store={}}
-const save=()=>{try{localStorage.setItem('links2',JSON.stringify(store))}catch(e){}};
+/* ===== PASTAS (cards) — adicione os próximos aqui ===== */
+const CARDS=[
+  {
+    title:'Rock Internacional',
+    cover:'https://raw.githubusercontent.com/Dalmo84/Meus-V-deos-Tube/refs/heads/main/capas/rock%20internacional.jpg',
+    src:'https://raw.githubusercontent.com/Dalmo84/Rock-Internacional-/refs/heads/main/Rock%20Internacional'
+  }
+];
+/* ======================================================= */
+
+const AVULSO='Links avulsos';
+const EXT=/\.(mp4|m4v|webm|ogv|mkv|mov|mp3|m4a|ogg)$/i;
+let cache={},view='',P={cat:null,items:[],idx:-1},shuffle=false,repeat=true;
 const enc=p=>p.split('/').map(encodeURIComponent).join('/');
-const urlsOf=c=>(store[c]||'').split(/\s+/).filter(u=>/^https?:\/\//i.test(u));
+try{ta.value=localStorage.getItem('avulsos')||''}catch(e){}
 
 async function expand(url){
   const m=url.match(/archive\.org\/(?:details|download)\/([^\/?#]+)\/?([^?#]*)$/i);
@@ -98,31 +112,60 @@ async function expand(url){
   return [{title:t.replace(/\.[^.]+$/,''),url}];
 }
 
-async function loadCat(c){
-  const urls=urlsOf(c),out=[];
-  for(const u of urls){try{out.push(...await expand(u))}catch(e){if(c===view)msg.textContent='Falha ao ler: '+u}}
-  cache[c]=out;renderTabs();if(c===view)renderList();
+/* lê texto M3U (#EXTINF) ou lista simples de links */
+async function parseText(text){
+  const out=[];let title=null;
+  for(const raw of text.split(/\r?\n/)){
+    const l=raw.trim();if(!l)continue;
+    if(/^#EXTINF/i.test(l)){title=l.replace(/^[^,]*,/,'').trim()||null;continue}
+    if(l[0]==='#')continue;
+    for(const u of l.split(/\s+/).filter(x=>/^https?:\/\//i.test(x))){
+      if(title)out.push({title,url:u});
+      else{try{out.push(...await expand(u))}catch(e){}}
+      title=null;
+    }
+  }
   return out;
 }
 
-function renderTabs(){
-  const t=$('tabs');t.innerHTML='';
-  CATS.forEach(c=>{
+function renderCards(){
+  const c=$('cards');c.innerHTML='';
+  CARDS.forEach(card=>{
     const b=document.createElement('button');
-    b.setAttribute('role','tab');b.className=c===view?'on':'';
-    b.textContent='📁 '+c;
-    const n=(cache[c]||[]).length;
-    if(n){const s=document.createElement('small');s.textContent=n;b.appendChild(s)}
-    b.onclick=()=>selectCat(c);
-    t.appendChild(b);
+    b.className='card'+(P.cat===card.title?' cur':'');
+    const img=document.createElement('img');
+    img.src=card.cover;img.alt='';img.loading='lazy';
+    img.onerror=()=>img.remove();
+    const t=document.createElement('div');t.className='t';t.textContent=card.title;
+    b.append(img,t);
+    b.onclick=()=>openCard(card);
+    c.appendChild(b);
   });
 }
 
-async function selectCat(c){
-  view=c;confirmClr=false;$('clr').textContent='🗑 Limpar pasta';
-  ta.value=store[c]||'';$('ctitle').textContent='📁 '+c;msg.textContent='';
-  renderTabs();renderList();
-  if(!cache[c]&&urlsOf(c).length){msg.textContent='Carregando…';await loadCat(c);msg.textContent=''}
+async function openCard(card){
+  view=card.title;$('ltitle').textContent='📁 '+view;
+  msg.textContent='Carregando…';renderList();
+  try{
+    if(!cache[view]){
+      const r=await fetch(card.src);
+      if(!r.ok)throw new Error(r.status);
+      cache[view]=await parseText(await r.text());
+    }
+  }catch(e){msg.textContent='Não foi possível carregar esta pasta.';return}
+  const n=cache[view].length;
+  msg.textContent=n?n+' faixa(s)':'Nenhum vídeo encontrado nesta pasta.';
+  renderList();
+  if(n)playItem(view,0);
+}
+
+async function playAvulsos(){
+  try{localStorage.setItem('avulsos',ta.value)}catch(e){}
+  view=AVULSO;$('ltitle').textContent='📁 '+view;msg.textContent='Carregando…';
+  cache[view]=await parseText(ta.value);
+  const n=cache[view].length;
+  msg.textContent=n?n+' faixa(s)':'Nenhum link válido encontrado.';
+  renderList();if(n)playItem(view,0);
 }
 
 function renderList(){
@@ -138,15 +181,6 @@ function renderList(){
   });
 }
 
-async function playCat(){
-  store[view]=ta.value;save();delete cache[view];
-  if(!urlsOf(view).length){msg.textContent='Cole ao menos um link http(s) nesta pasta.';cache[view]=[];renderTabs();renderList();return}
-  msg.textContent='Carregando…';
-  const items=await loadCat(view);
-  msg.textContent=items.length?items.length+' faixa(s)':'Nenhum vídeo encontrado.';
-  if(items.length)playItem(view,0);
-}
-
 function playItem(cat,i){
   const items=cache[cat]||[];
   if(!items.length)return;
@@ -154,7 +188,7 @@ function playItem(cat,i){
   const it=items[P.idx];
   v.src=it.url;v.play().catch(()=>{});
   $('now').textContent=cat+' · '+it.title;$('otitle').textContent=it.title;showOv();
-  renderList();
+  renderList();renderCards();
   if(P.cat===view)list.children[P.idx]?.scrollIntoView({block:'nearest'});
   if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:it.title,artist:cat});
 }
@@ -169,17 +203,12 @@ const prev=()=>P.items.length&&playItem(P.cat,P.idx-1);
 
 v.addEventListener('ended',next);
 v.addEventListener('error',()=>{if(!P.items.length)return;msg.textContent='Erro ao abrir esta faixa, pulando…';setTimeout(next,1500)});
-ta.addEventListener('input',()=>{store[view]=ta.value;save()});
-$('go').onclick=playCat;
-$('clr').onclick=()=>{
-  if(!confirmClr){confirmClr=true;$('clr').textContent='⚠ Toque de novo para confirmar';return}
-  store[view]='';delete cache[view];save();ta.value='';confirmClr=false;
-  $('clr').textContent='🗑 Limpar pasta';renderTabs();renderList();
-};
+$('go').onclick=playAvulsos;
 $('next').onclick=next;$('prev').onclick=prev;
 $('shuf').onclick=e=>{shuffle=!shuffle;e.currentTarget.classList.toggle('on',shuffle)};
 $('rep').onclick=e=>{repeat=!repeat;e.currentTarget.classList.toggle('on',repeat)};
 $('rep').classList.add('on');
+
 const stage=$('stage'),ov=$('ov');
 let ovT;
 function showOv(){ov.classList.remove('hide');clearTimeout(ovT);ovT=setTimeout(()=>ov.classList.add('hide'),3500)}
@@ -200,10 +229,9 @@ document.addEventListener('keydown',e=>{
   if(e.target.tagName==='TEXTAREA')return;
   if(e.key==='MediaTrackNext'||e.key==='n'||e.key==='PageDown')next();
   if(e.key==='MediaTrackPrevious'||e.key==='p'||e.key==='PageUp')prev();
-  if(e.key==='f')$('fs').click();
+  if(e.key==='f')toggleFs();
 });
-selectCat(CATS[0]);
-CATS.slice(1).forEach(c=>{if(urlsOf(c).length)loadCat(c)});
+renderCards();
 </script>
 </body>
 </html>
