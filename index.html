@@ -279,6 +279,7 @@ function initEQ(){
 }
 
 function setEq(on){
+  if(!on&&ctx){eq.on=false;saveEq();location.reload();return}
   if(on&&!initEQ()){msg.textContent='Este navegador não suporta o equalizador.';return}
   eq.on=on;saveEq();
   if(ctx&&ctx.state==='suspended')ctx.resume();
@@ -312,7 +313,7 @@ function buildEQ(){
 function renderEQ(){
   const tg=$('eqtog');
   tg.classList.toggle('on',eq.on);
-  tg.textContent=eq.on?'🎚 Equalizador: ligado':'🎚 Equalizador: desligado';
+  tg.textContent=eq.on?'🎚 Equalizador: ligado (toque p/ desligar e recarregar)':'🎚 Equalizador: desligado';
   const p=$('eqpre');p.innerHTML='';
   Object.keys(PRESETS).forEach(n=>{
     const b=document.createElement('button');
@@ -339,8 +340,24 @@ v.addEventListener('loadeddata',()=>{eqVerified=true});
 v.addEventListener('play',()=>{if(ctx&&ctx.state==='suspended')ctx.resume()});
 $('eqtog').onclick=()=>setEq(!eq.on);
 buildEQ();
-if(eq.on&&!initEQ())eq.on=false;
+eq.on=false;
 applyEQ();
+/* ===== anti-travamento ===== */
+let stallT=null;
+const clearStall=()=>{clearTimeout(stallT);stallT=null};
+['waiting','stalled'].forEach(ev=>v.addEventListener(ev,()=>{
+  if(stallT||!P.items.length)return;
+  stallT=setTimeout(()=>{
+    stallT=null;
+    if(v.readyState>=3||v.paused)return;
+    const t=v.currentTime;
+    msg.textContent='Conexão instável, tentando de novo…';
+    v.src=P.items[P.idx].url;
+    v.addEventListener('loadedmetadata',()=>{try{v.currentTime=t}catch(e){}},{once:true});
+    v.play().catch(()=>{});
+  },10000);
+}));
+['playing','canplay','pause','emptied'].forEach(ev=>v.addEventListener(ev,clearStall));
 renderCards();
 </script>
 </body>
