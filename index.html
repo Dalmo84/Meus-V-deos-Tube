@@ -41,12 +41,7 @@ li{padding:12px;background:var(--card);border-radius:8px;margin-bottom:6px;curso
 li.cur{border-left:4px solid var(--acc)}
 li span:first-child{color:var(--mut);min-width:2em}
 #msg{color:var(--mut);font-size:.9rem}
-#eqbox{margin:6px 0}
-#eqbox .bar button{padding:10px 12px;font-size:.95rem}
-#eqsl{display:grid;gap:10px;margin:10px 0}
-#eqsl label{display:grid;grid-template-columns:7.5em 1fr 3em;align-items:center;gap:8px;font-size:.9rem}
-#eqsl input{width:100%;accent-color:var(--acc);height:32px}
-.note{color:var(--mut);font-size:.85rem}
+
 </style>
 </head>
 <body>
@@ -68,14 +63,6 @@ li span:first-child{color:var(--mut);min-width:2em}
     <button id="rep">🔁 Repetir lista</button>
     <button id="fs">⛶ Tela cheia</button>
   </div>
-
-  <details id="eqbox">
-    <summary>🔊 Som / Equalizador</summary>
-    <div class="bar"><button id="eqtog"></button></div>
-    <div class="bar" id="eqpre"></div>
-    <div id="eqsl"></div>
-    <div class="note">Dica para TV por Bluetooth: use o ajuste “TV Bluetooth” e deixe o volume do app no máximo, controlando o volume só pela TV/caixa.</div>
-  </details>
 
   <h2>Pastas</h2>
   <div id="cards"></div>
@@ -216,7 +203,7 @@ function next(){
 const prev=()=>P.items.length&&playItem(P.cat,P.idx-1);
 
 v.addEventListener('ended',next);
-v.addEventListener('error',()=>{if(eqFail())return;if(!P.items.length)return;msg.textContent='Erro ao abrir esta faixa, pulando…';setTimeout(next,1500)});
+v.addEventListener('error',()=>{if(!P.items.length)return;msg.textContent='Erro ao abrir esta faixa, pulando…';setTimeout(next,1500)});
 $('go').onclick=playAvulsos;
 $('next').onclick=next;$('prev').onclick=prev;
 $('shuf').onclick=e=>{shuffle=!shuffle;e.currentTarget.classList.toggle('on',shuffle)};
@@ -246,102 +233,6 @@ document.addEventListener('keydown',e=>{
   if(e.key==='f')toggleFs();
 });
 
-/* ===== EQUALIZADOR (Web Audio) ===== */
-const BANDS=[['Grave','lowshelf',60],['Médio-grave','peaking',250],['Médio','peaking',1000],['Presença','peaking',4000],['Agudo','highshelf',12000]];
-const PRESETS={'Plano':[0,0,0,0,0],'TV Bluetooth':[5,-2,0,2,3],'Graves+':[7,2,-1,0,1],'Voz clara':[-2,-2,2,4,2],'Rock':[4,0,-2,3,4]};
-let ctx=null,filters=[],comp=null,eqVerified=false,eqFailShown=false;
-let eq={on:false,preset:'TV Bluetooth',vals:[...PRESETS['TV Bluetooth']]};
-try{Object.assign(eq,JSON.parse(localStorage.getItem('eq')||'{}'))}catch(e){}
-const saveEq=()=>{try{localStorage.setItem('eq',JSON.stringify(eq))}catch(e){}};
-
-function initEQ(){
-  if(ctx)return true;
-  const AC=window.AudioContext||window.webkitAudioContext;
-  if(!AC)return false;
-  try{
-    ctx=new AC();
-    v.crossOrigin='anonymous';
-    const src=ctx.createMediaElementSource(v);
-    filters=BANDS.map(([n,t,f])=>{const b=ctx.createBiquadFilter();b.type=t;b.frequency.value=f;if(t==='peaking')b.Q.value=1;return b});
-    comp=ctx.createDynamicsCompressor();
-    comp.threshold.value=-24;comp.knee.value=20;comp.attack.value=.005;comp.release.value=.25;
-    let node=src;[...filters,comp].forEach(n=>{node.connect(n);node=n});
-    node.connect(ctx.destination);
-  }catch(e){ctx=null;v.removeAttribute('crossorigin');return false}
-  eqVerified=false;
-  if(v.src){ // recarrega a faixa atual já com o equalizador
-    const t=v.currentTime,was=!v.paused;
-    v.src=v.src;
-    v.addEventListener('loadedmetadata',()=>{try{v.currentTime=t}catch(e){}},{once:true});
-    if(was)v.play().catch(()=>{});
-  }
-  return true;
-}
-
-function setEq(on){
-  if(!on&&ctx){eq.on=false;saveEq();location.reload();return}
-  if(on&&!initEQ()){msg.textContent='Este navegador não suporta o equalizador.';return}
-  eq.on=on;saveEq();
-  if(ctx&&ctx.state==='suspended')ctx.resume();
-  applyEQ();
-}
-
-function applyEQ(){
-  if(ctx){
-    filters.forEach((f,i)=>f.gain.value=eq.on?eq.vals[i]:0);
-    comp.ratio.value=(eq.on&&eq.preset!=='Plano')?3:1;
-  }
-  renderEQ();
-}
-
-function buildEQ(){
-  const box=$('eqsl');box.innerHTML='';
-  BANDS.forEach(([name],i)=>{
-    const l=document.createElement('label');
-    l.innerHTML='<span></span><input type="range" min="-12" max="12" step="1"><span></span>';
-    l.children[0].textContent=name;
-    const r=l.children[1];
-    r.oninput=()=>{
-      eq.vals[i]=+r.value;eq.preset='Personalizado';
-      if(!eq.on){setEq(true);return}
-      saveEq();applyEQ();
-    };
-    box.appendChild(l);
-  });
-}
-
-function renderEQ(){
-  const tg=$('eqtog');
-  tg.classList.toggle('on',eq.on);
-  tg.textContent=eq.on?'🎚 Equalizador: ligado (toque p/ desligar e recarregar)':'🎚 Equalizador: desligado';
-  const p=$('eqpre');p.innerHTML='';
-  Object.keys(PRESETS).forEach(n=>{
-    const b=document.createElement('button');
-    b.textContent=n;b.className=(eq.on&&eq.preset===n)?'on':'';
-    b.onclick=()=>{eq.preset=n;eq.vals=[...PRESETS[n]];if(!eq.on)setEq(true);else{saveEq();applyEQ()}};
-    p.appendChild(b);
-  });
-  [...$('eqsl').children].forEach((l,i)=>{
-    l.children[1].value=eq.vals[i];
-    l.children[2].textContent=(eq.vals[i]>0?'+':'')+eq.vals[i];
-  });
-}
-
-/* se o servidor não liberar o áudio ao equalizador, a faixa falha: avisa e desliga */
-function eqFail(){
-  if(ctx&&!eqVerified&&!eqFailShown){
-    eqFailShown=true;eq.on=false;saveEq();
-    msg.textContent='Não consegui abrir a faixa com o equalizador ligado. Recarregue a página (ele volta desligado).';
-    return true;
-  }
-  return false;
-}
-v.addEventListener('loadeddata',()=>{eqVerified=true});
-v.addEventListener('play',()=>{if(ctx&&ctx.state==='suspended')ctx.resume()});
-$('eqtog').onclick=()=>setEq(!eq.on);
-buildEQ();
-eq.on=false;
-applyEQ();
 /* ===== anti-travamento ===== */
 let stallT=null;
 const clearStall=()=>{clearTimeout(stallT);stallT=null};
