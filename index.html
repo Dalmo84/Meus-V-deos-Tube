@@ -76,6 +76,7 @@ li span:first-child{color:var(--mut);min-width:2em}
     <textarea id="links" placeholder="Um link por linha (archive.org/details/..., arquivo .mp4 direto ou lista .m3u)"></textarea>
     <div class="bar"><button id="go">▶ Reproduzir links</button></div>
   </details>
+  <div style="color:#666;font-size:.75rem;margin-top:18px">versão 4</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -108,7 +109,7 @@ const CARDS=[
 
 const AVULSO='Links avulsos';
 const EXT=/\.(mp4|m4v|webm|ogv|mkv|mov|mp3|m4a|ogg)$/i;
-let cache={},view='',P={cat:null,items:[],idx:-1},shuffle=false,repeat=true;
+let lastLen=0,cache={},view='',P={cat:null,items:[],idx:-1},shuffle=false,repeat=true;
 const enc=p=>p.split('/').map(encodeURIComponent).join('/');
 try{ta.value=localStorage.getItem('avulsos')||''}catch(e){}
 
@@ -133,7 +134,12 @@ async function parseText(text){
   const out=[];let title=null;
   for(const raw of text.split(/\r?\n/)){
     const l=raw.trim();if(!l)continue;
-    if(/^#EXTINF/i.test(l)){title=l.replace(/^[^,]*,/,'').trim()||null;continue}
+    if(/^#EXTINF/i.test(l)){
+      // formato com título e link na mesma linha
+      const m=l.match(/^[^,]*,\s*(.*?)\s*(https?:\/\/\S+)\s*$/i);
+      if(m){out.push({title:m[1]||decodeURIComponent(m[2].split('/').pop()),url:m[2]});title=null;continue}
+      title=l.replace(/^[^,]*,/,'').trim()||null;continue;
+    }
     if(l[0]==='#')continue;
     for(const u of l.split(/\s+/).filter(x=>/^https?:\/\//i.test(x))){
       if(title)out.push({title,url:u});
@@ -164,13 +170,14 @@ async function openCard(card){
   msg.textContent='Carregando…';renderList();
   try{
     if(!cache[view]){
-      const r=await fetch(card.src);
+      const r=await fetch(card.src,{cache:'no-store'});
       if(!r.ok)throw new Error(r.status);
-      cache[view]=await parseText(await r.text());
+      const txt=await r.text();lastLen=txt.length;
+      cache[view]=await parseText(txt);
     }
   }catch(e){msg.textContent='Não foi possível carregar esta pasta.';return}
   const n=cache[view].length;
-  msg.textContent=n?n+' faixa(s)':'Nenhum vídeo encontrado nesta pasta.';
+  msg.textContent=n?n+' faixa(s)':'Nenhum vídeo encontrado nesta pasta (arquivo lido: '+lastLen+' caracteres).';
   renderList();
   if(n)playItem(view,0);
 }
